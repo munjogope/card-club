@@ -137,6 +137,7 @@ function App() {
   const [game, setGame] = useState<GameState | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null)
   const [copied, setCopied] = useState(false)
   const [pendingWild, setPendingWild] = useState<Card | null>(null)
   const peerRef = useRef<Peer | null>(null)
@@ -145,8 +146,19 @@ function App() {
   const gameRef = useRef<GameState | null>(null)
   const roleRef = useRef<Role>('none')
   const localPlayerIdRef = useRef('')
+  const joinTimeoutRef = useRef<number | null>(null)
+
+  function clearJoinTimeout() {
+    if (joinTimeoutRef.current !== null) {
+      window.clearTimeout(joinTimeoutRef.current)
+      joinTimeoutRef.current = null
+    }
+  }
 
   function showState(next: GameState) {
+    clearJoinTimeout()
+    setBusy(false)
+    setBusyAction(null)
     gameRef.current = next
     const viewerId = roleRef.current === 'host' ? next.roomCode : localPlayerIdRef.current
     setGame(playerView(next, viewerId))
@@ -165,8 +177,9 @@ function App() {
   }
 
   function closeConnection() {
-    clientConnectionRef.current?.close()
-    peerRef.current?.destroy()
+    clearJoinTimeout()
+    const connection = clientConnectionRef.current
+    const peer = peerRef.current
     peerRef.current = null
     clientConnectionRef.current = null
     connectionsRef.current.clear()
@@ -175,6 +188,10 @@ function App() {
     localPlayerIdRef.current = ''
     setRole('none')
     setLocalPlayerId('')
+    setBusy(false)
+    setBusyAction(null)
+    connection?.close()
+    peer?.destroy()
   }
 
   useEffect(() => () => {
@@ -189,6 +206,7 @@ function App() {
     }
     setError('')
     setBusy(true)
+    setBusyAction('create')
     roleRef.current = 'host'
     setRole('host')
     const roomCode = makeRoomCode()
@@ -200,7 +218,6 @@ function App() {
     peer.on('open', () => {
       const lobby = createLobby(roomCode, playerName)
       showState(lobby)
-      setBusy(false)
       setError('')
     })
 
@@ -283,13 +300,11 @@ function App() {
     })
 
     peer.on('error', (peerError) => {
-      setBusy(false)
-      setError(peerError.type === 'unavailable-id'
+      const message = peerError.type === 'unavailable-id'
         ? 'That room code was taken. Please try again.'
-        : explainPeerError(peerError.type, peerError.message))
-      roleRef.current = 'none'
-      setRole('none')
-      peer.destroy()
+        : explainPeerError(peerError.type, peerError.message)
+      closeConnection()
+      setError(message)
     })
   }
 
@@ -306,8 +321,14 @@ function App() {
     }
     setError('')
     setBusy(true)
+    setBusyAction('join')
     roleRef.current = 'client'
     setRole('client')
+    joinTimeoutRef.current = window.setTimeout(() => {
+      if (roleRef.current !== 'client' || gameRef.current) return
+      closeConnection()
+      setError('This is taking too long. Ask the host to create a fresh room, keep it open, and send a new invite.')
+    }, 15000)
     const peer = new Peer()
     peerRef.current = peer
 
@@ -318,7 +339,6 @@ function App() {
       clientConnectionRef.current = connection
       connection.on('open', () => {
         connection.send({ type: 'join', name: playerName } satisfies WireMessage)
-        setBusy(false)
       })
       connection.on('data', (payload) => {
         if (!validWireMessage(payload)) return
@@ -326,29 +346,31 @@ function App() {
           setError('')
           showState(payload.state)
         } else if (payload.type === 'error') {
-          setBusy(false)
-          setError(payload.message)
           closeConnection()
+          setError(payload.message)
         }
       })
       connection.on('error', (connectionError) => {
-        setBusy(false)
-        setError(explainPeerError(connectionError.type, connectionError.message))
+        const message = explainPeerError(connectionError.type, connectionError.message)
+        closeConnection()
+        setError(message)
       })
       connection.on('close', () => {
         if (roleRef.current === 'client') {
+          clearJoinTimeout()
+          roleRef.current = 'none'
+          setRole('none')
           setError('The host disconnected. Ask them to start a new room.')
           setBusy(false)
+          setBusyAction(null)
         }
       })
     })
 
     peer.on('error', (peerError) => {
-      setBusy(false)
-      setError(explainPeerError(peerError.type, peerError.message))
-      roleRef.current = 'none'
-      setRole('none')
-      peer.destroy()
+      const message = explainPeerError(peerError.type, peerError.message)
+      closeConnection()
+      setError(message)
     })
   }
 
@@ -474,8 +496,8 @@ function App() {
                 }}
               />
               <button type="button" onClick={createRoom} disabled={busy} className="primary-button mt-5 w-full">
-                {busy ? <LoaderCircle className="animate-spin" size={18} /> : <Plus size={19} />}
-                Create a new game
+                {busyAction === 'create' ? <LoaderCircle className="animate-spin" size={18} /> : <Plus size={19} />}
+                {busyAction === 'create' ? 'Opening room…' : 'Create a new game'}
               </button>
               <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[#aaa59b]">
                 <span className="h-px flex-1 bg-[#ebe7df]" />
@@ -495,9 +517,12 @@ function App() {
                   }}
                 />
                 <button type="button" onClick={joinRoom} disabled={busy} className="secondary-button shrink-0">
-                  Join <ArrowLeft className="rotate-180" size={16} />
+                  {busyAction === 'join'
+                    ? <><LoaderCircle className="animate-spin" size={16} /> Connecting…</>
+                    : <>Join <ArrowLeft className="rotate-180" size={16} /></>}
                 </button>
               </div>
+              {busyAction === 'join' && <p role="status" className="mt-3 text-center text-xs text-[#8b867c]">Contacting the host…</p>}
               {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ee] px-4 py-3 text-sm font-medium text-[#c44739]">{error}</p>}
               <p className="mt-5 text-center text-xs leading-5 text-[#9a968d]">
                 Inspired by classic color-matching card games. Not affiliated with or endorsed by any existing game brand.
