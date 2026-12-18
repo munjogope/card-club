@@ -71,6 +71,16 @@ function validWireMessage(value: unknown): value is WireMessage {
   return message.type === 'state' && Boolean(message.state)
 }
 
+function explainPeerError(type: string, message: string): string {
+  if (type === 'peer-unavailable') {
+    return 'Room not found. Ask the host to create a new room, keep the game open, and send the fresh invite.'
+  }
+  if (type === 'network' || type === 'server-error') {
+    return 'Could not reach the multiplayer service. Check your internet connection and try again.'
+  }
+  return `Could not connect: ${message}`
+}
+
 function CardFace({ card, small = false }: { card: Card; small?: boolean }) {
   const isWild = card.color === 'wild'
   const label = card.value === 'draw2'
@@ -276,7 +286,7 @@ function App() {
       setBusy(false)
       setError(peerError.type === 'unavailable-id'
         ? 'That room code was taken. Please try again.'
-        : `Could not connect: ${peerError.message}`)
+        : explainPeerError(peerError.type, peerError.message))
       roleRef.current = 'none'
       setRole('none')
       peer.destroy()
@@ -323,7 +333,7 @@ function App() {
       })
       connection.on('error', (connectionError) => {
         setBusy(false)
-        setError(`Could not join: ${connectionError.message}`)
+        setError(explainPeerError(connectionError.type, connectionError.message))
       })
       connection.on('close', () => {
         if (roleRef.current === 'client') {
@@ -335,7 +345,7 @@ function App() {
 
     peer.on('error', (peerError) => {
       setBusy(false)
-      setError(`Could not connect: ${peerError.message}`)
+      setError(explainPeerError(peerError.type, peerError.message))
       roleRef.current = 'none'
       setRole('none')
       peer.destroy()
