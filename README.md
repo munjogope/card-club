@@ -1,7 +1,7 @@
 # Card Club
 
 A free browser-based color-matching card game for 2–6 friends on phones and computers.
-It includes an original, optional synthesized music loop controlled separately on each device.
+An original synthesized music loop starts by default when a match begins; each player can turn it off independently. The header links to Kasongo on Mdundo, where the original recording can be played.
 
 ## Play locally
 

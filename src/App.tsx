@@ -143,8 +143,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null)
   const [copied, setCopied] = useState(false)
-  const [musicOn, setMusicOn] = useState(false)
-  const [musicBusy, setMusicBusy] = useState(false)
+  const [musicEnabled, setMusicEnabled] = useState(true)
   const [musicError, setMusicError] = useState('')
   const [pendingWild, setPendingWild] = useState<Card | null>(null)
   const peerRef = useRef<Peer | null>(null)
@@ -209,20 +208,54 @@ function App() {
     })
   }, [])
 
-  async function toggleMusic() {
-    if (musicBusy) return
-    setMusicBusy(true)
+  function getMusic(): BackgroundMusic {
+    if (!musicRef.current) musicRef.current = new BackgroundMusic()
+    return musicRef.current
+  }
+
+  function reportMusicError(audioError: unknown) {
+    console.error('Could not play game music.', audioError)
+    setMusicError('Music could not start. Tap Music off, then on to try again.')
+  }
+
+  function prepareMusic() {
+    void getMusic().prepare().catch(reportMusicError)
+  }
+
+  function startMusic() {
+    if (!musicEnabled) return
+    void getMusic().start().catch(reportMusicError)
+  }
+
+  function stopMusic() {
+    if (musicRef.current) void musicRef.current.stop().catch(reportMusicError)
+  }
+
+  useEffect(() => {
+    const music = musicRef.current
+    if (!music) return
+    if (game?.status === 'playing' && musicEnabled) {
+      void music.start().catch((audioError: unknown) => {
+        console.error('Could not play game music.', audioError)
+        setMusicError('Music could not start. Tap Music off, then on to try again.')
+      })
+    } else {
+      void music.stop().catch((audioError: unknown) => {
+        console.error('Could not stop game music.', audioError)
+        setMusicError('Music could not stop. Refresh the page to reset audio.')
+      })
+    }
+  }, [game?.status, musicEnabled])
+
+  function toggleMusic() {
+    const next = !musicEnabled
+    setMusicEnabled(next)
     setMusicError('')
-    try {
-      if (!musicRef.current) musicRef.current = new BackgroundMusic()
-      if (musicOn) await musicRef.current.stop()
-      else await musicRef.current.start()
-      setMusicOn(!musicOn)
-    } catch (audioError) {
-      console.error('Could not play game music.', audioError)
-      setMusicError('Music could not start. Check your device sound settings and try again.')
-    } finally {
-      setMusicBusy(false)
+    if (next) {
+      if (game?.status === 'playing') startMusic()
+      else prepareMusic()
+    } else {
+      stopMusic()
     }
   }
 
@@ -232,6 +265,7 @@ function App() {
       setError('Add your name first so friends know who joined.')
       return
     }
+    if (musicEnabled) prepareMusic()
     setError('')
     setBusy(true)
     setBusyAction('create')
@@ -347,6 +381,7 @@ function App() {
       setError('Room codes are 6 letters or numbers.')
       return
     }
+    if (musicEnabled) prepareMusic()
     setError('')
     setBusy(true)
     setBusyAction('join')
@@ -406,6 +441,7 @@ function App() {
     const current = gameRef.current
     if (roleRef.current !== 'host' || !current) return
     try {
+      if (musicEnabled) startMusic()
       broadcastState(startGame(current))
       setError('')
     } catch (startError) {
@@ -478,18 +514,21 @@ function App() {
             type="button"
             className="music-toggle"
             onClick={toggleMusic}
-            disabled={musicBusy}
-            aria-pressed={musicOn}
-            aria-label={musicOn ? 'Turn music off' : 'Turn music on'}
+            aria-pressed={musicEnabled}
+            aria-label={musicEnabled ? 'Turn music off' : 'Turn music on'}
           >
-            {musicBusy
-              ? <LoaderCircle size={16} className="animate-spin" />
-              : musicOn
-                ? <Volume2 size={16} />
-                : <VolumeX size={16} />}
-            <span>{musicOn ? 'Music on' : 'Music off'}</span>
+            {musicEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            <span>{musicEnabled ? (game?.status === 'playing' ? 'Music on' : 'Music at start') : 'Music off'}</span>
             <Music2 size={14} className="music-note" />
           </button>
+          <a
+            className="music-source-link"
+            href="https://play.mdundo.com/artist/500840/Super-Mazembe"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Kasongo
+          </a>
           <span className="hidden items-center gap-2 rounded-full border border-[#e4e0d5] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#78756d] sm:inline-flex">
             <Wifi size={14} className="text-[#23a477]" />
             Plays on any phone

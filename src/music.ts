@@ -10,8 +10,10 @@ export class BackgroundMusic {
   private master: GainNode | null = null
   private timer: number | null = null
   private step = 0
+  private starting: Promise<void> | null = null
+  private generation = 0
 
-  async start(): Promise<void> {
+  async prepare(): Promise<void> {
     if (!this.context) {
       this.context = new AudioContext()
       this.master = this.context.createGain()
@@ -19,19 +21,39 @@ export class BackgroundMusic {
       this.master.connect(this.context.destination)
     }
 
-    await this.context.resume()
+    if (this.context.state === 'suspended') {
+      await this.context.resume()
+    }
+  }
+
+  async start(): Promise<void> {
+    if (this.timer !== null && this.context?.state === 'running') return
+    if (this.starting) return this.starting
+    const request = ++this.generation
+    const starting = this.startPlayback(request)
+    this.starting = starting
+    try {
+      await starting
+    } finally {
+      if (this.starting === starting) this.starting = null
+    }
+  }
+
+  private async startPlayback(request: number): Promise<void> {
+    await this.prepare()
+    if (request !== this.generation) return
+    if (this.timer !== null) window.clearInterval(this.timer)
     this.step = 0
     this.playStep()
     this.timer = window.setInterval(() => this.playStep(), stepLength * 1000)
   }
 
   async stop(): Promise<void> {
+    this.generation += 1
+    this.starting = null
     if (this.timer !== null) {
       window.clearInterval(this.timer)
       this.timer = null
-    }
-    if (this.context?.state === 'running') {
-      await this.context.suspend()
     }
   }
 
