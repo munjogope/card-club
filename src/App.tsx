@@ -7,9 +7,12 @@ import {
   DoorOpen,
   Gamepad2,
   LoaderCircle,
+  Music2,
   Plus,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   Wifi,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -23,6 +26,7 @@ import {
   type GameAction,
   type GameState,
 } from './game'
+import { BackgroundMusic } from './music'
 
 type Screen = 'home' | 'lobby' | 'game'
 type Role = 'host' | 'client' | 'none'
@@ -139,6 +143,9 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null)
   const [copied, setCopied] = useState(false)
+  const [musicOn, setMusicOn] = useState(false)
+  const [musicBusy, setMusicBusy] = useState(false)
+  const [musicError, setMusicError] = useState('')
   const [pendingWild, setPendingWild] = useState<Card | null>(null)
   const peerRef = useRef<Peer | null>(null)
   const clientConnectionRef = useRef<DataConnection | null>(null)
@@ -147,6 +154,7 @@ function App() {
   const roleRef = useRef<Role>('none')
   const localPlayerIdRef = useRef('')
   const joinTimeoutRef = useRef<number | null>(null)
+  const musicRef = useRef<BackgroundMusic | null>(null)
 
   function clearJoinTimeout() {
     if (joinTimeoutRef.current !== null) {
@@ -196,7 +204,27 @@ function App() {
 
   useEffect(() => () => {
     peerRef.current?.destroy()
+    musicRef.current?.destroy().catch((audioError: unknown) => {
+      console.error('Could not stop game music cleanly.', audioError)
+    })
   }, [])
+
+  async function toggleMusic() {
+    if (musicBusy) return
+    setMusicBusy(true)
+    setMusicError('')
+    try {
+      if (!musicRef.current) musicRef.current = new BackgroundMusic()
+      if (musicOn) await musicRef.current.stop()
+      else await musicRef.current.start()
+      setMusicOn(!musicOn)
+    } catch (audioError) {
+      console.error('Could not play game music.', audioError)
+      setMusicError('Music could not start. Check your device sound settings and try again.')
+    } finally {
+      setMusicBusy(false)
+    }
+  }
 
   function createRoom() {
     const playerName = name.trim().slice(0, 18)
@@ -445,11 +473,30 @@ function App() {
           <span className="brand-icon"><Gamepad2 size={20} /></span>
           <span className="text-[17px] font-extrabold tracking-tight">Card Club</span>
         </button>
-        <span className="hidden items-center gap-2 rounded-full border border-[#e4e0d5] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#78756d] sm:inline-flex">
-          <Wifi size={14} className="text-[#23a477]" />
-          Plays on any phone
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="music-toggle"
+            onClick={toggleMusic}
+            disabled={musicBusy}
+            aria-pressed={musicOn}
+            aria-label={musicOn ? 'Turn music off' : 'Turn music on'}
+          >
+            {musicBusy
+              ? <LoaderCircle size={16} className="animate-spin" />
+              : musicOn
+                ? <Volume2 size={16} />
+                : <VolumeX size={16} />}
+            <span>{musicOn ? 'Music on' : 'Music off'}</span>
+            <Music2 size={14} className="music-note" />
+          </button>
+          <span className="hidden items-center gap-2 rounded-full border border-[#e4e0d5] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#78756d] sm:inline-flex">
+            <Wifi size={14} className="text-[#23a477]" />
+            Plays on any phone
+          </span>
+        </div>
       </header>
+      {musicError && <p role="alert" className="mx-auto mt-3 max-w-6xl text-right text-xs text-[#b84235]">{musicError}</p>}
 
       {screen === 'home' && (
         <section className="mx-auto grid min-h-[calc(100vh-95px)] max-w-6xl items-center gap-12 py-10 lg:grid-cols-[1.05fr_.95fr]">
